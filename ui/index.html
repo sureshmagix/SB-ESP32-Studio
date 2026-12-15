@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'none'">
+  <title>SB ESP32 Flashing Studio</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="studio.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="../assets/icon.png" alt="SB logo" width="55" height="55">
+      <div><p class="eyebrow">SB / DEVICE PROGRAMMING</p><h1>ESP32 Flashing Studio</h1></div>
+    </div>
+    <div class="header-actions">
+      <button id="demo" class="quiet">▷ &nbsp; Demo</button>
+      <button id="open-guide">Firmware guide</button>
+    </div>
+  </header>
+  <main>
+    <section class="card profile-bar" aria-label="Project profiles">
+      <label for="profiles">Project profile</label><select id="profiles"><option value="">Unsaved project</option></select>
+      <button id="profile-load">Load</button><button id="profile-save">Save as…</button><button id="profile-delete">Delete</button>
+      <button id="profile-import">Import profile…</button><button id="profile-export">Export profile…</button>
+    </section>
+    <div class="workspace">
+      <div class="configuration">
+        <section class="card">
+          <header class="section"><span>01</span><h2>Connect device</h2><span class="chip-label">USB SERIAL</span></header>
+          <div class="field-label"><label for="ports">Serial port</label><span id="port-status">Scanning ports…</span></div>
+          <div class="input-row">
+            <select id="ports"><option value="">Select a port</option></select>
+            <button id="scan">Rescan</button>
+            <button id="identify">Identify</button>
+          </div>
+          <div class="options">
+            <label>Chip<select id="chip"></select></label>
+            <label>Baud rate<select id="baud"></select></label>
+            <label class="check"><input type="checkbox" id="manual"> Manual boot</label>
+          </div>
+          <p id="device-info" class="hint" role="status">Identify the board or prepare a flash plan to read its details.</p>
+        </section>
+        <section class="card firmware">
+          <header class="section"><span>02</span><h2>Choose firmware</h2></header>
+          <div class="mode-row" role="group" aria-label="Firmware format">
+            <button data-mode="merged" aria-pressed="true">Merged BIN</button>
+            <button data-mode="hex" aria-pressed="false">Intel HEX</button>
+            <button data-mode="addressed" aria-pressed="false">Addressed BINs</button>
+          </div>
+          <p id="mode-hint" class="hint"></p>
+          <div id="single-mode">
+            <div class="file-pick" id="firmware-drop" aria-label="Firmware file; drop one BIN or HEX file here">
+              <div class="file-icon" aria-hidden="true">▤</div>
+              <div class="file-info"><strong id="file-name">No file selected</strong><small id="file-meta">Browse for a .bin or .hex firmware file. The format is selected automatically.</small></div>
+              <button id="browse" type="button">Browse…</button>
+              <button id="clear-file" type="button" class="quiet" aria-label="Remove selected firmware" hidden>Remove</button>
+              <input id="firmware-file" type="file" accept=".bin,.hex" aria-label="Select BIN or Intel HEX firmware" hidden>
+            </div>
+            <p class="hint drop-hint">Drop a BIN or HEX file here, or choose Browse. Format is detected automatically.</p>
+            <details class="file-alternatives">
+              <summary>Other ways to select firmware</summary>
+              <button id="browse-system" type="button">Open system dialog…</button>
+              <div class="input-row"><input id="firmware-path" aria-label="Full firmware file path" placeholder="Paste the full path to a .bin or .hex file" autocomplete="off" spellcheck="false"><button id="load-path" type="button">Load path</button></div>
+              <p class="hint">If no chooser opens, paste the file’s full path and choose Load path.</p>
+            </details>
+          </div>
+          <div id="addressed-mode" hidden>
+            <div class="input-row offset-row">
+              <label for="offset">Offset</label><input id="offset" placeholder="0x10000" autocomplete="off" spellcheck="false">
+              <button id="add">Add BIN…</button>
+            </div>
+            <div class="table-box">
+              <table><thead><tr><th>Offset</th><th>Firmware image</th><th>Size</th><th></th></tr></thead><tbody id="images"></tbody></table>
+              <p class="hint" id="empty-images">Add build-defined images or import an ESP-IDF manifest.</p>
+            </div>
+            <button id="export" class="quiet">Merge / export…</button>
+          </div>
+          <footer class="firmware-footer"><button id="import">Import ESP-IDF manifest…</button><span id="import-note"></span></footer>
+          <details class="advanced">
+            <summary>Advanced flash settings</summary>
+            <div class="settings-grid">
+              <label>Flash mode<select id="flash-mode"></select></label>
+              <label>Flash frequency<select id="flash-freq"></select></label>
+              <label>Flash size<select id="flash-size"></select></label>
+              <label>Partition table offset<input id="partition-offset" value="0x8000" spellcheck="false" autocomplete="off"></label>
+            </div>
+            <p class="hint">Keep preserves image settings. Use the partition-table offset from your build. All selected settings appear in the flash plan.</p>
+          </details>
+        </section>
+      </div>
+      <section class="card session" id="session" data-state="idle">
+        <header class="section"><span>03</span><h2>Flash session</h2><span class="chip-label" id="session-tag">STANDBY</span></header>
+        <dl class="flash-summary" aria-label="Flash destination and firmware">
+          <div><dt>Device</dt><dd id="summary-port">Choose a serial port</dd></div>
+          <div><dt>Firmware</dt><dd id="summary-file">Choose firmware</dd></div>
+          <div><dt>Target / speed</dt><dd id="summary-settings">Auto-detect</dd></div>
+        </dl>
+        <div class="visual" aria-hidden="true">
+          <svg class="circuit" viewBox="0 0 480 230" preserveAspectRatio="xMidYMid slice" fill="none">
+            <path d="M0 55h110l32 32h44M0 116h162M22 175h99l24-24h45M480 55H370l-32 32h-44M480 116H318M458 175h-99l-24-24h-45"/>
+            <path d="M135 0v33l48 48M347 0v33l-48 48M137 230v-33l46-46M343 230v-33l-46-46"/>
+            <circle cx="110" cy="55" r="3"/><circle cx="370" cy="55" r="3"/><circle cx="121" cy="175" r="3"/><circle cx="359" cy="175" r="3"/>
+          </svg>
+          <div class="rings"><i></i><i></i><i></i></div>
+          <div class="processor"><span id="processor-text">ESP32</span><small id="processor-label">STUDIO</small></div>
+        </div>
+        <div class="track" id="progress-track" role="progressbar" aria-label="Overall write progress" aria-valuemin="0" aria-valuemax="100"><div id="meter"></div></div>
+        <p id="progress-stats" class="hint" aria-live="off">Overall and per-region progress will appear during writing.</p>
+        <div class="phase-list" aria-hidden="true">
+          <span><b>01</b> Connect</span><span><b>02</b> Write</span><span><b>03</b> Verify</span><span><b>04</b> Finish</span>
+        </div>
+        <p class="session-status" id="status" role="status">Select a port and firmware to begin.</p>
+        <div id="diagnostic" class="diagnostic" role="alert" hidden><strong id="diagnostic-title"></strong><p id="diagnostic-advice"></p></div>
+        <p id="flash-readiness" class="readiness" role="status">Choose a port and firmware to enable Flash.</p>
+        <div class="actions flash-actions">
+          <button id="flash-direct" class="primary" aria-describedby="flash-readiness flash-help" disabled>Flash</button>
+          <button id="flash" aria-describedby="flash-readiness" disabled>Review flash plan</button>
+          <button id="cancel" disabled>Cancel</button>
+        </div>
+        <p id="flash-help" class="hint">Flash checks compatibility, then writes immediately. Affected firmware and stored data may be replaced. Choose Review flash plan to inspect write ranges first.</p>
+      </section>
+    </div>
+    <section class="card console">
+      <header class="section"><span>▸</span><h2>Session log</h2><div class="log-actions"><button id="copy-log">Copy visible</button><button id="clear-log" class="quiet">Clear view</button><button id="save-log">Save full log…</button></div></header>
+      <div class="log-toolbar">
+        <input id="log-search" type="search" placeholder="Search messages…" aria-label="Search session log">
+        <select id="log-level" aria-label="Filter log level"><option value="all">All levels</option><option value="info">Info</option><option value="warning">Warnings</option><option value="error">Errors</option><option value="debug">Debug</option></select>
+        <select id="log-source" aria-label="Filter log source"><option value="all">All sources</option><option value="studio">Studio</option><option value="serial">Serial</option></select>
+        <label class="check"><input id="log-timestamps" type="checkbox" checked> Timestamps</label>
+        <label class="check"><input id="log-pause" type="checkbox"> Pause scrolling</label>
+      </div>
+      <pre id="log" tabindex="0" aria-label="Session log"></pre>
+      <p id="log-note" class="hint">The latest 2,000 records are shown. Save full log includes earlier records and cleared messages.</p>
+    </section>
+    <section class="card serial-section">
+      <header class="section"><span>↔</span><h2>Serial monitor</h2><span id="monitor-state" class="chip-label">DISCONNECTED</span></header>
+      <p class="hint">Uses the serial port selected above. The monitor pauses for device operations and reconnects afterward.</p>
+      <div class="settings-grid monitor-settings">
+        <label>Baud rate<input id="monitor-baud" type="number" value="115200" min="300" max="3000000"></label>
+        <label>Data bits<select id="monitor-data"><option>8</option><option>7</option><option>6</option><option>5</option></select></label>
+        <label>Parity<select id="monitor-parity"><option value="none">None</option><option value="even">Even</option><option value="odd">Odd</option><option value="mark">Mark</option><option value="space">Space</option></select></label>
+        <label>Stop bits<select id="monitor-stop"><option>1</option><option>1.5</option><option>2</option></select></label>
+      </div>
+      <div class="monitor-controls">
+        <label class="check"><input id="monitor-flow" type="checkbox"> RTS/CTS</label>
+        <label class="check"><input id="monitor-dtr" type="checkbox"> DTR</label>
+        <label class="check"><input id="monitor-rts" type="checkbox"> RTS</label>
+        <button id="monitor-connect">Connect monitor</button><button id="monitor-disconnect" disabled>Disconnect</button>
+        <select id="monitor-view" aria-label="Serial receive format"><option value="text">Text</option><option value="hex">HEX</option></select>
+        <label class="check"><input id="monitor-timestamps" type="checkbox"> Timestamps</label>
+        <label class="check"><input id="monitor-pause" type="checkbox"> Pause scrolling</label>
+        <button id="monitor-clear" class="quiet">Clear view</button><button id="monitor-copy">Copy visible</button>
+      </div>
+      <p id="monitor-status" class="hint" role="status">Disconnected.</p>
+      <pre id="serial-output" tabindex="0" aria-label="Serial receive data"></pre>
+      <form id="serial-send" class="input-row">
+        <input id="serial-message" aria-label="Serial message" placeholder="Message or HEX bytes…" maxlength="16384" autocomplete="off">
+        <select id="serial-format" aria-label="Serial send format"><option value="text">Text</option><option value="hex">HEX</option></select>
+        <select id="serial-ending" aria-label="Serial line ending"><option value="lf">LF</option><option value="crlf">CRLF</option><option value="cr">CR</option><option value="none">No line ending</option></select>
+        <button id="serial-submit" disabled>Send</button>
+      </form>
+      <p class="hint">Receive view is bounded to 256 KiB. Full serial text is included in the session journal. Use ↑ / ↓ in the message field for send history.</p>
+    </section>
+  </main>
+  <footer class="app-footer"><span>SB ESP32 FLASHING STUDIO</span><span id="engine-status">Checking flashing engine…</span></footer>
+  <dialog id="flash-plan" aria-labelledby="plan-title">
+    <div class="guide-header"><div><p class="eyebrow">PREFLIGHT COMPLETE</p><h2 id="plan-title">Review flash plan</h2></div><button id="plan-close">Cancel</button></div>
+    <div class="guide-body plan-body">
+      <p id="plan-device"></p><p id="plan-settings" class="hint"></p>
+      <h3>Write and erase ranges</h3><div class="plan-map" id="plan-map" aria-label="Flash address map"></div>
+      <div class="plan-table"><table><thead><tr><th>File / region</th><th>Write range</th><th>Erase range</th><th>Affected partitions</th></tr></thead><tbody id="plan-regions"></tbody></table></div>
+      <h3>Partition layout</h3><p id="plan-partitions" class="hint"></p>
+      <h3>Firmware SHA-256</h3><div id="plan-hashes" class="hash-list"></div>
+      <div id="plan-warnings" class="diagnostic"></div>
+      <label class="check plan-ack"><input id="plan-ack" type="checkbox"> I reviewed the write ranges and affected data.</label>
+      <button id="plan-confirm" class="primary" disabled>Write reviewed firmware</button>
+      <p class="hint">This plan expires after 15 minutes. The connected board is checked again before writing.</p>
+    </div>
+  </dialog>
+  <dialog id="profile-editor" aria-labelledby="profile-title">
+    <form id="profile-form" class="guide-body">
+      <h2 id="profile-title">Save project profile</h2>
+      <label class="profile-name">Name<input id="profile-name" maxlength="100" required autocomplete="off"></label>
+      <p class="hint">Saves firmware locations, offsets, target, baud, flash settings and partition-table offset. Saving an existing name replaces that profile.</p>
+      <div class="actions"><button id="profile-cancel" type="button">Cancel</button><button class="primary">Save profile</button></div>
+    </form>
+  </dialog>
+  <dialog id="guide">
+    <div class="guide-header"><div><p class="eyebrow">FIRMWARE HANDBOOK</p><h2>Generate a flashable file</h2></div><form method="dialog"><button>Close</button></form></div>
+    <div class="guide-body">
+      <h3>01 / ESP-IDF release images</h3>
+      <p>Open the ESP-IDF terminal in your project folder. Match the target to your board. Skip <code>set-target</code> if the target is already configured.</p>
+      <pre>idf.py set-target esp32
+idf.py build
+idf.py merge-bin -o release.bin -f raw
+idf.py merge-bin -o release.hex -f hex</pre>
+      <p>Use <code>build/release.bin</code> in <b>Merged BIN</b> mode at the default base of <code>0x0</code>. Use <code>build/release.hex</code> in <b>Intel HEX</b> mode for addresses embedded in the file.</p>
+      <h3>02 / Separate files or older ESP-IDF builds</h3>
+      <p>Import <code>build/flasher_args.json</code> to load the exact offsets. Keep the binaries in the original build folder. Use <b>Merge / export</b> to create a BIN or HEX from those regions. For a blank board, include the bootloader, partition table, application and any additional images the build requires. A merged BIN can overwrite stored data in the gaps between images.</p>
+      <h3>03 / Arduino IDE</h3>
+      <p>Select your board and partition scheme, then choose <b>Sketch → Export Compiled Binary</b>. If the ESP32 core exports a <code>.merged.bin</code> for <code>0x0</code>, choose Merged BIN. For separate BINs, take the file paths and addresses from the verbose upload command and use Addressed BINs.</p>
+      <h3>04 / Board connection and recovery</h3>
+      <p>Use a USB data cable, close serial monitors, and start at 115200 baud. If auto-reset fails on a board with BOOT and EN buttons, hold BOOT, tap EN, then release BOOT. Select Manual boot and choose the new port if the board reconnects under a different name. On Ubuntu, check access permissions on the serial device.</p>
+      <p>After programming, check the verification messages and confirm the firmware boots. Use your provisioning workflow for encrypted flash, secure boot or eFuse programming.</p>
+    </div>
+  </dialog>
+</body>
+</html>

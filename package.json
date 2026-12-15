@@ -1,0 +1,32 @@
+{
+  "name": "sb-esp32-studio",
+  "version": "1.2.0",
+  "description": "SB ESP32 Flashing Studio",
+  "author": "SB",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "prepare:engine": "node scripts/engine.mjs",
+    "package": "node scripts/package.mjs",
+    "test": "node --test",
+    "test:ui": "node --test tests/ui-workflows.test.cjs",
+    "check": "node --check main.cjs && node --check engine.cjs && node --check preflight.cjs && node --check operations.cjs && node --check storage.cjs && node --check monitor.cjs && node --check telemetry.cjs && node --check preload.cjs && node --check ui/studio.js && node --check firmware-picker.cjs && node --check scripts/debian.mjs && node --check scripts/package.mjs && node --check scripts/verify-package.mjs",
+    "test:electron": "playwright test",
+    "verify:package": "node scripts/verify-package.mjs"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.0",
+    "@playwright/test": "1.56.1",
+    "electron": "44.10.1",
+    "jsdom": "26.1.0",
+    "resedit": "3.1.0",
+    "tar": "7.5.22"
+  },
+  "dependencies": {
+    "serialport": "13.0.0"
+  }
+}
