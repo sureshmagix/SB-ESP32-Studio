@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # SB ESP32 Flashing Studio
 
 Electron desktop programmer for USB-connected ESP32 boards. Release builds include Espressif esptool 5.3.0. Operators can use the packaged app without installing Python or Node.js.
@@ -107,3 +108,6 @@ To rebuild with downloaded Electron archives, set `SB_ELECTRON_ZIP_DIR` to the f
 - [Espressif esptool v5.3.0](https://github.com/espressif/esptool/releases/tag/v5.3.0)
 - [ESP-IDF build and merge commands](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/tools/idf-py.html)
 - [esptool flash commands](https://docs.espressif.com/projects/esptool/en/latest/esp32/esptool/basic-commands.html)
+=======
+# SB-ESP32-Studio
+>>>>>>> origin/main
