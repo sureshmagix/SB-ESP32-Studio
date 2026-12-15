@@ -4,3 +4,4 @@ dist/
 .build-cache/
 test-results/
 playwright-report/
+.DS_Store
