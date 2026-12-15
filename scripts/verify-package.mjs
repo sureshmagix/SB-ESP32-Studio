@@ -9,12 +9,13 @@ const bundle = path.resolve(destination);
 const resources = path.join(bundle, bundle.endsWith('.app') ? 'Contents/Resources' : 'resources');
 const archive = path.join(resources, 'app.asar');
 const files = listPackage(archive);
-const modules = ['main.cjs', 'firmware-picker.cjs', 'engine.cjs', 'preflight.cjs', 'operations.cjs', 'monitor.cjs',
+const modules = ['main.cjs', 'firmware-picker.cjs', 'library.cjs', 'command-learning.cjs', 'ota.cjs', 'discovery.cjs', 'engine.cjs', 'preflight.cjs', 'operations.cjs', 'monitor.cjs',
   'storage.cjs', 'telemetry.cjs', 'preload.cjs', 'ui/index.html', 'ui/studio.js', 'ui/style.css'];
 for (const filename of modules) {
   if (!files.includes('/' + filename)) throw new Error(`Missing packaged source: ${filename}`);
   if (!extractFile(archive, filename).equals(await readFile(path.join(root, filename)))) throw new Error(`Stale packaged source: ${filename}`);
 }
+if (files.some(filename => filename === '/firmware' || filename.startsWith('/firmware/'))) throw new Error('Local firmware projects must not be included in app packages.');
 const manifest = JSON.parse(extractFile(archive, 'package.json').toString('utf8'));
 const current = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 if (manifest.version !== current.version) throw new Error(`Stale packaged version: ${manifest.version}; expected ${current.version}.`);

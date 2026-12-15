@@ -11,6 +11,8 @@ const { FirmwarePicker } = require('./firmware-picker.cjs');
 const { SerialMonitor } = require('./monitor.cjs');
 const { Journal, ProfileStore } = require('./storage.cjs');
 const { Operations } = require('./operations.cjs');
+const { FirmwareLibrary } = require('./library.cjs');
+const { runExplainedTool } = require('./command-learning.cjs');
 const { validateInput } = require('./preflight.cjs');
 const { diagnose } = require('./telemetry.cjs');
 
@@ -29,6 +31,7 @@ let monitor;
 let operations;
 let journal;
 let profiles;
+let library;
 const firmwarePicker = new FirmwarePicker(dialog);
 let SerialPort;
 let portWarningReported = false;
@@ -134,9 +137,10 @@ function initialize() {
     send({ type: 'journal-error', message: `Session journal cannot be saved: ${error.message}` });
   });
   profiles = new ProfileStore(app.getPath('userData'));
+  library = new FirmwareLibrary(app.getPath('userData'));
   monitor = new SerialMonitor({ createPort: options => new (serialPort())(options), listPorts,
     emit: event => send({ type: 'monitor', event }), record });
-  operations = new Operations({ tool, listPorts, tempRoot: app.getPath('temp'), send });
+  operations = new Operations({ tool, listPorts, tempRoot: app.getPath('temp'), send, verifySnapshot: (source, staged) => library.verifySnapshot(source, staged) });
   buildWindow();
 }
 
@@ -193,14 +197,54 @@ async function ensureEngine() {
 
 async function tool(args, session) {
   await ensureEngine();
-  session.emit(`esptool ${args.map(value => /\s/.test(value) ? JSON.stringify(value) : value).join(' ')}`);
-  await runEngine(executable, args, session);
+  await runExplainedTool(args, session, (actualArgs, wrappedSession) => runEngine(executable, actualArgs, wrappedSession), send);
 }
 
 handle('studio:config', async () => {
   const available = await fs.access(executable).then(() => true, () => false);
   return { chips, bauds, settings: supportedSettings, engine: available, version: app.getVersion(), journal: journal.filename };
 });
+const ota = require('./ota.cjs');
+handle('studio:library-list', () => library.list());
+handle('studio:library-import', async mode => {
+  if (active) throw new Error('Finish the current operation first.');
+  const file = await firmwarePicker.pick(window, mode);
+  return file ? library.import(file.path, file.mode) : null;
+});
+handle('studio:library-select', id => library.select(id));
+handle('studio:library-remove', id => {
+  if (active) throw new Error('Finish the current operation first.');
+  return library.remove(id);
+});
+const { discover } = require('./discovery.cjs');
+let discoveryPending = false;
+handle('studio:discover', async () => {
+  if (discoveryPending) throw new Error('Discovery is already running.');
+  discoveryPending = true;
+  try { return await discover(); } finally { discoveryPending = false; }
+});
+handle('studio:ota-bin', async () => {
+  const file = await firmwarePicker.pick(window, 'addressed');
+  return file && ota.inspectApp(await fs.readFile(file.path));
+});
+handle('studio:ota-preview', input => {
+  const { endpoint, options } = ota.buildRequest(input);
+  return [options.method + ' ' + endpoint, 'Content-Type: application/json',
+    ...(input.token ? ['Authorization: Bearer [hidden]'] : []), '', options.body].join('\n');
+});
+handle('studio:ota-status', (input, id) => ota.status(input, id));
+handle('studio:device-info', input => ota.deviceInfo(input));
+let otaPending = false;
+handle('studio:ota-send', async input => {
+  if (active || otaPending) throw new Error('Another request is running.');
+  otaPending = true;
+  try {
+    const result = await ota.trigger(input);
+    record('OTA POST · HTTP ' + result.status);
+    return result;
+  } finally { otaPending = false; }
+});
+
 handle('studio:ports', () => listPorts());
 handle('studio:pick', async mode => {
   if (active) throw new Error('Finish the current operation before browsing firmware.');

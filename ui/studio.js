@@ -31,6 +31,8 @@ let historyIndex = 0;
 let sessionStarted = 0;
 let lastStats = null;
 let renderScheduled = false;
+let detectedChip = null;
+const learningCards = new Map();
 const hex = value => `0x${value.toString(16)}`;
 const option = (value, label = value) => new Option(label, value);
 const bytes = size => !Number.isFinite(size) ? 'Size checked at preflight' : size < 1024 ? `${size} B`
@@ -89,6 +91,8 @@ function updateControls() {
   get('browse').textContent = selectedFiles[mode] ? 'Change…' : 'Browse…';
   updateReadiness();
   get('export').disabled = locked || !engineReady || !rows.length;
+  get('open-ota').disabled = locked;
+  get('open-library').disabled = locked;
   get('cancel').disabled = !busy;
   get('profile-load').disabled ||= !get('profiles').value;
   get('profile-delete').disabled ||= !get('profiles').value;
@@ -99,6 +103,15 @@ function updateControls() {
   get('monitor-connect').disabled = monitorLocked || connected || !get('ports').value;
   get('monitor-disconnect').disabled = monitorPending || ['disconnected'].includes(monitorState);
   get('serial-submit').disabled = monitorLocked || !connected;
+}
+function clearUsbDashboard(message = 'Select Identify to read the connected board.') {
+  detectedChip = null;
+  for (const id of ['usb-chip', 'usb-mac', 'usb-flash']) get(id).textContent = 'Unknown';
+  get('usb-dashboard-status').textContent = message;
+}
+function clearNetworkDashboard(message = 'Enter the board endpoint, then read its details.') {
+  for (const id of ['net-chip', 'net-mac', 'net-flash', 'net-ip', 'net-version']) get(id).textContent = 'Unknown';
+  get('net-dashboard-status').textContent = message;
 }
 function updateReadiness() {
   const port = get('ports').value;
@@ -171,6 +184,7 @@ async function scan() {
       allPorts = list;
       selector.replaceChildren(option('', 'Select a port'), ...list.map(port => option(port.path, [port.path, port.detail].filter(Boolean).join(' · '))));
       if (list.some(port => port.path === current)) selector.value = current;
+      else if (current) clearUsbDashboard('Selected port is no longer available.');
     }
     get('port-status').textContent = list.length ? `${list.length} port${list.length === 1 ? '' : 's'} found` : 'No serial ports found';
   } catch (error) { get('port-status').textContent = 'Port scan failed'; if (get('scan') === document.activeElement) message(error); }
@@ -202,10 +216,55 @@ function renderStats() {
   const elapsed = (Date.now() - sessionStarted) / 1000;
   get('progress-stats').textContent = `Overall ${lastStats.overallPercent.toFixed(1)}% · Region ${lastStats.region}/${lastStats.regionCount}${lastStats.regionPercent === null ? '' : ' (' + lastStats.regionPercent.toFixed(1) + '%)'} · ${bytes(lastStats.bytes)} / ${bytes(lastStats.totalBytes)} · ${lastStats.bytesPerSecond ? bytes(lastStats.bytesPerSecond) + '/s payload estimate' : 'Measuring speed…'} · Elapsed ${time(elapsed)} · ${lastStats.eta === null ? 'ETA —' : 'Write ETA ' + time(lastStats.eta)}`;
 }
+function renderCommandParts(container, parts = []) {
+  container.replaceChildren();
+  const list = document.createElement('dl');
+  list.className = 'learning-parts';
+  for (const part of parts) {
+    const row = document.createElement('div');
+    const term = document.createElement('dt'); term.textContent = part.label;
+    const description = document.createElement('dd'); description.textContent = part.explanation;
+    row.append(term, description); list.append(row);
+  }
+  container.append(list);
+}
+function learningEvent(event) {
+  if (event.type === 'learning-command') {
+    const card = document.createElement('details'); card.className = 'learning-command';
+    const heading = document.createElement('summary'); heading.textContent = `${event.operation} · running`;
+    const command = document.createElement('pre'); command.textContent = event.command;
+    const note = document.createElement('p'); note.className = 'hint'; note.textContent = 'Arguments are shown for inspection and are not formatted as a shell command.';
+    const parts = document.createElement('div'); renderCommandParts(parts, event.parts);
+    const outputs = document.createElement('details');
+    const outputHeading = document.createElement('summary'); outputHeading.textContent = 'Output explanations';
+    const list = document.createElement('ol'); list.className = 'learning-output';
+    const limit = document.createElement('p'); limit.className = 'hint'; limit.textContent = 'Shows the latest 30 messages. See the session log for complete output.';
+    outputs.append(outputHeading, limit, list); card.append(heading, command, note, parts, outputs);
+    get('learning-commands').append(card);
+    get('learning-empty').hidden = true;
+    learningCards.set(event.id, { card, heading, list, operation: event.operation });
+    if (learningCards.size > 30) { const first = learningCards.keys().next().value; learningCards.get(first).card.remove(); learningCards.delete(first); }
+  } else {
+    const entry = learningCards.get(event.id);
+    if (!entry) return;
+    if (event.type === 'learning-end') entry.heading.textContent = `${entry.operation} · ${event.status}`;
+    if (event.type === 'learning-output') {
+      const row = document.createElement('li');
+      const raw = document.createElement('code'); raw.textContent = event.line;
+      const explanation = document.createElement('p'); explanation.textContent = event.explanation;
+      row.append(raw, explanation); entry.list.append(row);
+      if (entry.list.children.length > 30) entry.list.firstElementChild.remove();
+    }
+  }
+}
 function renderPlan(plan) {
   prepared = plan;
   get('plan-ack').checked = false;
   get('plan-device').textContent = `${plan.device.description} · ${plan.device.mac} · ${bytes(plan.device.flashSize)} flash · ${plan.port}`;
+  get('write-command').textContent = plan.writeArgs
+    ? ['esptool', ...plan.writeArgs.map(arg => /[^a-z0-9_./:-]/i.test(arg) ? JSON.stringify(arg) : arg)].join(' ')
+    : 'Command unavailable';
+  renderCommandParts(get('plan-command-parts'), plan.writeLearning?.parts || []);
   get('plan-settings').textContent = `${plan.baud} baud · ${plan.manual ? 'Manual boot' : 'Automatic boot'} · Mode ${plan.settings.flash_mode} · Frequency ${plan.settings.flash_freq} · Size ${plan.settings.flash_size} · Partition table ${hex(plan.partitionOffset)} (${plan.partitionSource}) · ${bytes(plan.totalBytes)} to write`;
   get('plan-regions').replaceChildren();
   get('plan-map').replaceChildren();
@@ -234,6 +293,8 @@ function renderPlan(plan) {
 }
 function handleSession(event) {
   if (event.type === 'start') {
+    learningCards.clear(); get('learning-commands').replaceChildren(); get('learning-empty').hidden = false;
+    if (['identify', 'prepare', 'flash'].includes(event.kind)) clearUsbDashboard('Reading device details…');
     busy = event.kind; sessionStarted = Date.now(); lastStats = null;
     get('session').dataset.state = 'active';
     get('session-tag').textContent = busy === 'demo' ? 'SIMULATION' : 'IN PROGRESS';
@@ -242,6 +303,8 @@ function handleSession(event) {
     get('status').textContent = { demo: 'Demo · connecting…', flash: 'Checking firmware and the connected device before writing…', prepare: 'Validating firmware and reading the connected device…', identify: 'Reading chip and flash information…', export: 'Preparing export…' }[busy];
     get('progress-stats').textContent = 'Preparing…';
     progress(busy === 'flash' || busy === 'demo' || busy === 'prepare' ? 0 : -1);
+  } else if (['learning-command', 'learning-output', 'learning-end'].includes(event.type)) {
+    learningEvent(event);
   } else if (event.type === 'line') {
     append(event.line, event.entry);
     if (busy === 'demo') {
@@ -257,7 +320,12 @@ function handleSession(event) {
     get('status').textContent = `${{ write: 'Writing', verify: 'Verifying', reset: 'Resetting' }[event.phase]} · region ${event.region}/${event.regionCount}`;
     renderStats();
   } else if (event.type === 'device') {
+    detectedChip = event.device.chip || null;
     get('device-info').textContent = `${event.device.description} · ${bytes(event.device.flashSize)} flash · ${event.device.mac}`;
+    get('usb-chip').textContent = event.device.description || 'Unknown';
+    get('usb-mac').textContent = event.device.mac || 'Unknown';
+    get('usb-flash').textContent = event.device.flashSize ? bytes(event.device.flashSize) : 'Unknown';
+    get('usb-dashboard-status').textContent = `Read from ${get('ports').value} · ${new Date().toLocaleTimeString()}`;
   } else if (event.type === 'plan') {
     renderPlan(event.plan);
   } else if (event.type === 'monitor') {
@@ -269,6 +337,7 @@ function handleSession(event) {
     busy = null;
     const ok = event.status === 'ok';
     const stopped = event.status === 'cancelled';
+    if (event.kind === 'identify' && !ok) clearUsbDashboard('Could not identify the board.');
     if (event.kind === 'prepare' && !ok) { prepared = null; get('flash-plan').close(); }
     const status = stopped ? 'Operation cancelled' : !ok ? 'Operation failed · see details and session log'
       : { flash: event.verification ? `Flash complete · ${event.verification} region verification result${event.verification === 1 ? '' : 's'}` : 'Flash complete · verification unreported; inspect the session log',
@@ -348,7 +417,199 @@ async function monitorAction(callback) {
   finally { monitorPending = false; updateControls(); }
 }
 
+const otaDialog = get('ota');
+let otaRequest = null;
+let otaWatch;
+function stopWatch() {
+  if (!otaWatch) return;
+  clearTimeout(otaWatch.timer);
+  otaWatch = null;
+  get('ota-progress').hidden = get('ota-stop').hidden = true;
+  otaDialog.querySelectorAll('input, select, #ota-review, #ota-bin, #ota-discover, #network-device-refresh').forEach(control => { control.disabled = false; });
+}
+get('ota-stop').onclick = () => {
+  stopWatch();
+  get('ota-status').textContent = 'Monitoring stopped. The board may still be updating.';
+};
+function watchUpdate(input, id) {
+  const watch = otaWatch = { deadline: Date.now() + 600000 };
+  const bar = get('ota-progress');
+  bar.removeAttribute('value');
+  bar.hidden = get('ota-stop').hidden = false;
+  async function poll() {
+    if (otaWatch !== watch) return;
+    try {
+      const { state, percent, version } = await api.otaStatus(input, id);
+      if (otaWatch !== watch) return;
+      if (percent == null) bar.removeAttribute('value');
+      else bar.value = percent;
+      get('ota-status').textContent = 'Board reports ' + state + (percent == null ? '' : ' · ' + percent + '%')
+        + (version ? ' · ' + version : '');
+      if (state === 'rolled_back') get('ota-status').textContent = 'Board reports rollback' + (version ? ' · running version ' + version : ' · check the running version');
+      if (state === 'confirmed' || state === 'failed' || state === 'rolled_back') return stopWatch();
+    } catch {
+      if (otaWatch !== watch) return;
+      get('ota-status').textContent = 'Waiting for the board to reconnect…';
+    }
+    if (Date.now() >= watch.deadline) {
+      get('ota-status').textContent = 'Monitoring timed out. Check the board before retrying.';
+      return stopWatch();
+    }
+    watch.timer = setTimeout(poll, 2000);
+  }
+  watch.timer = setTimeout(poll, 1000);
+}
+function resetOtaPreview() {
+  stopWatch();
+  otaRequest = null;
+  get('ota-preview').hidden = true;
+  get('ota-preview').textContent = '';
+  get('ota-send').disabled = true;
+  get('ota-status').textContent = '';
+}
+get('open-ota').onclick = () => otaDialog.showModal();
+get('ota-close').onclick = () => otaDialog.close();
+otaDialog.oncancel = event => { if (get('ota-close').disabled) event.preventDefault(); };
+otaDialog.onclose = () => {
+  resetOtaPreview();
+  get('ota-token').value = get('ota-url').value = get('ota-info').textContent = '';
+};
+otaDialog.oninput = resetOtaPreview;
+for (const id of ['ota-endpoint', 'ota-token']) get(id).addEventListener('input', () => clearNetworkDashboard('Endpoint changed. Read device details again.'));
+get('ota-devices').onchange = () => {
+  if (get('ota-devices').value) get('ota-endpoint').value = get('ota-devices').value;
+  clearNetworkDashboard('Endpoint changed. Read device details again.');
+  resetOtaPreview();
+};
+get('ota-discover').onclick = () => otaAction(async () => {
+  resetOtaPreview();
+  const selector = get('ota-devices');
+  selector.replaceChildren(option('', 'Select a device'));
+  get('ota-discovery-status').textContent = 'Searching the local network…';
+  try {
+    const devices = await api.discover();
+    for (const device of devices) selector.append(option(device.endpoint, device.name + ' · ' + device.endpoint));
+    get('ota-discovery-status').textContent = devices.length ? devices.length + ' device(s) found. Verify the endpoint before sending.' : 'No compatible devices found. You can enter the endpoint manually.';
+  } catch {
+    get('ota-discovery-status').textContent = 'Discovery failed. Check network access or enter the endpoint manually.';
+  }
+});
+async function otaAction(callback) {
+  const controls = otaDialog.querySelectorAll('input, select, button');
+  controls.forEach(control => { control.disabled = true; });
+  try { await callback(); }
+  catch (error) { get('ota-status').textContent = error.message; }
+  finally {
+    controls.forEach(control => { control.disabled = Boolean(otaWatch && !['ota-close', 'ota-stop'].includes(control.id)); });
+    get('ota-send').disabled = !otaRequest;
+  }
+}
+get('network-device-refresh').onclick = () => otaAction(async () => {
+  clearNetworkDashboard('Reading device details…');
+  const endpoint = get('ota-endpoint').value.trim();
+  try {
+    const info = await api.deviceInfo({ endpoint, token: get('ota-token').value.trim() });
+    for (const [id, value] of Object.entries({ 'net-chip': info.chip, 'net-mac': info.mac, 'net-ip': info.ip, 'net-version': info.version })) get(id).textContent = value || 'Unknown';
+    get('net-flash').textContent = info.flashSize ? bytes(info.flashSize) : 'Unknown';
+    get('net-dashboard-status').textContent = `Read from ${endpoint} · ${new Date().toLocaleTimeString()}`;
+  } catch {
+    clearNetworkDashboard('Could not read device details. Check the endpoint and board firmware.');
+  }
+});
+get('ota-bin').onclick = () => otaAction(async () => {
+  resetOtaPreview();
+  get('ota-info').textContent = '';
+  const info = await api.otaBin();
+  if (info) get('ota-info').textContent = [info.project, info.version, info.chip, bytes(info.size),
+    'SHA-256 ' + info.sha256, 'Local file only. Hosted file and board compatibility are unverified.'].join(' · ');
+});
+get('ota-review').onclick = () => otaAction(async () => {
+  resetOtaPreview();
+  const input = { endpoint: get('ota-endpoint').value.trim(), url: get('ota-url').value.trim(),
+    token: get('ota-token').value.trim() };
+  get('ota-preview').textContent = await api.otaPreview(input);
+  get('ota-preview').hidden = false;
+  otaRequest = input;
+});
+get('ota-send').onclick = () => otaAction(async () => {
+  const input = otaRequest;
+  otaRequest = null;
+  get('ota-token').value = '';
+  get('ota-status').textContent = 'Waiting for the board…';
+  try {
+    const result = await api.otaSend(input);
+    if (result.ok && result.id) watchUpdate(input, result.id);
+    get('ota-status').textContent = 'HTTP ' + result.status + (result.ok
+      ? ' · Request accepted. Check the running version after reboot.'
+      : ' · Request failed. Check the endpoint and authentication.');
+  } catch {
+    get('ota-status').textContent = 'No confirmed response. Check the board before retrying.';
+  }
+});
+
 get('open-guide').addEventListener('click', () => get('guide').showModal());
+const libraryDialog = get('library');
+let libraryItems = [];
+let libraryBusy = false;
+function libraryDetails() {
+  const item = libraryItems.find(entry => entry.id === get('library-list').value);
+  get('library-use').disabled = libraryBusy || !item;
+  get('library-remove').disabled = libraryBusy || !item;
+  get('library-offset').disabled = libraryBusy || item?.mode !== 'addressed';
+  get('library-details').textContent = item
+    ? `${item.name} · ${item.mode} · ${bytes(item.size)}\nTarget: ${item.chip || 'Unknown'} · Version: ${item.version || 'Unknown'}\nSHA-256: ${item.sha256}\nImported: ${new Date(item.importedAt).toLocaleString()}`
+    : 'No image selected.';
+}
+async function updateLibrary(selected = '') {
+  libraryItems = await api.libraryList();
+  get('library-list').replaceChildren(option('', 'Select an image'), ...libraryItems.map(item => option(item.id, `${item.name} · ${item.chip || 'Unknown target'} · ${item.mode}`)));
+  if (libraryItems.some(item => item.id === selected)) get('library-list').value = selected;
+  libraryDetails();
+}
+async function libraryAction(callback) {
+  if (libraryBusy) return;
+  libraryBusy = true;
+  for (const id of ['library-import', 'library-list', 'library-close']) get(id).disabled = true;
+  libraryDetails();
+  get('library-status').textContent = '';
+  try { await callback(); } catch (error) { get('library-status').textContent = String(error?.message || error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''); }
+  finally {
+    libraryBusy = false;
+    for (const id of ['library-import', 'library-list', 'library-close']) get(id).disabled = false;
+    libraryDetails();
+  }
+}
+get('open-library').onclick = () => { libraryDialog.showModal(); libraryAction(() => updateLibrary()); };
+get('library-close').onclick = () => libraryDialog.close();
+libraryDialog.oncancel = event => { if (libraryBusy) event.preventDefault(); };
+get('library-list').onchange = libraryDetails;
+get('library-import').onclick = () => libraryAction(async () => {
+  const item = await api.libraryImport(mode);
+  if (item) { await updateLibrary(item.id); get('library-status').textContent = 'Firmware saved to the library.'; }
+});
+get('library-use').onclick = () => libraryAction(async () => {
+  const item = await api.librarySelect(get('library-list').value);
+  const chosenChip = get('chip').value;
+  if (item.chip && ((chosenChip && chosenChip !== 'auto' && chosenChip !== item.chip) || (detectedChip && detectedChip !== item.chip)))
+    throw new Error(`This image targets ${item.chip}. Select a compatible chip and identify the correct board.`);
+  if (item.mode === 'addressed') {
+    const offset = get('library-offset').value.trim();
+    if (!/^0x[0-9a-f]{1,8}$/i.test(offset) || Number(offset) % 4096) throw new Error('Enter the build-defined offset on a 4 KiB boundary.');
+    if (rows.some(row => Number(row.offset) === Number(offset))) throw new Error('That offset is already in the list.');
+    rows.push({ ...item, offset }); rows.sort((a, b) => Number(a.offset) - Number(b.offset));
+    setMode('addressed');
+  } else selectFirmware(item);
+  libraryDialog.close();
+});
+get('library-remove').onclick = () => libraryAction(async () => {
+  const item = libraryItems.find(entry => entry.id === get('library-list').value);
+  if (!item) throw new Error('Select a library entry.');
+  if ([...rows, ...Object.values(selectedFiles).filter(Boolean)].some(file => file.id === item.id || file.path === item.path)) throw new Error('Remove this image from the current flash selection first.');
+  if (!window.confirm(`Remove ${item.name} from the library? Saved profiles that use it may no longer work.`)) return;
+  await api.libraryRemove(item.id);
+  await updateLibrary();
+  get('library-status').textContent = 'Library entry removed.';
+});
 get('plan-ack').addEventListener('change', updateControls);
 async function discardPlan() {
   if (busy || requesting) return;
@@ -379,7 +640,7 @@ if (api) {
   });
   for (const id of ['chip', 'baud', 'manual']) get(id).addEventListener('change', updateControls);
   get('scan').addEventListener('click', scan);
-  get('ports').addEventListener('change', () => { get('device-info').textContent = 'Device selection changed. Prepare a plan to verify the board.'; updateControls(); });
+  get('ports').addEventListener('change', () => { get('device-info').textContent = 'Device selection changed. Prepare a plan to verify the board.'; clearUsbDashboard('Device selection changed. Identify the board again.'); updateControls(); });
   get('cancel').addEventListener('click', () => api.cancel().catch(message));
   get('save-log').addEventListener('click', () => api.saveLog().catch(message));
   get('copy-log').addEventListener('click', () => api.copy(visibleLog()).catch(message));

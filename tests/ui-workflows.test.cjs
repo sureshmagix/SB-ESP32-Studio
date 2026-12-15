@@ -12,6 +12,7 @@ const { chips, bauds, supportedSettings } = require('../engine.cjs');
 const { diagnose } = require('../telemetry.cjs');
 const { merged, table, image, hexRecord } = require('./helpers/fixtures.cjs');
 const { FirmwarePicker } = require('../firmware-picker.cjs');
+const { runExplainedTool } = require('../command-learning.cjs');
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(callback) {
   for (let attempt = 0; attempt < 150; attempt++) { if (callback()) return; await wait(10); }
@@ -41,7 +42,7 @@ async function setup(t, bad = false, options = {}) {
   const monitor = new SerialMonitor({ createPort: options => new SerialPortMock(options), listPorts, record,
     emit: event => emit({ type: 'monitor', event }), wait: async () => {} });
   const operations = new Operations({ listPorts, tempRoot: root, send: emit,
-    tool: async (args, session) => {
+    tool: async (args, session) => runExplainedTool(args, session, async (args, session) => {
       session.signal.throwIfAborted();
       if (args.includes('flash-id')) {
         session.emit('Chip type: ESP32-D0WD (revision v1.0)'); session.emit('MAC: aa:bb:cc:dd:ee:01'); session.emit('Detected flash size: 4MB');
@@ -51,7 +52,7 @@ async function setup(t, bad = false, options = {}) {
         session.emit('Writing at 0x00000000 50.0%');
         session.emit(`Wrote ${merged().length} bytes`); session.emit('Hash of data verified.');
       } else throw new Error('Unexpected command');
-    } });
+    }, emit) });
   async function run(kind, callback) {
     emit({ type: 'start', kind }); const controller = new AbortController(); let verification = 0;
     const session = { signal: controller.signal, emit: line => { if (/Hash of data verified/.test(line)) verification++; record(line); } };
@@ -222,4 +223,117 @@ test('renderer blocks malformed firmware and canceling a reviewed plan never wri
   await fs.writeFile(path.join(ctx.root, 'firmware.bin'), merged()); get('flash').click();
   await until(() => get('flash-plan').open && get('cancel').disabled); get('plan-close').click();
   await until(() => !get('flash-plan').open); assert.equal(writes(), 0); assert.equal(get('flash').disabled, false);
+});
+
+test('OTA requires a new preview after editing the URL and reports acceptance only', async t => {
+  const { window, get } = await setup(t);
+  const sent = [];
+  window.studio.otaPreview = async input => JSON.stringify({ url: input.url });
+  window.studio.otaSend = async input => { sent.push(input); return { ok: true, status: 202 }; };
+  get('open-ota').click();
+  get('ota-endpoint').value = 'https://board.local/ota';
+  get('ota-url').value = 'https://example.org/a.bin';
+  get('ota-review').click();
+  await until(() => !get('ota-send').disabled);
+  get('ota-url').value = 'https://example.org/b.bin';
+  get('ota-url').dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.ok(get('ota-send').disabled);
+  get('ota-review').click();
+  await until(() => !get('ota-send').disabled);
+  get('ota-send').click();
+  await until(() => get('ota-status').textContent.includes('202'));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].url, 'https://example.org/b.bin');
+  assert.ok(get('ota-send').disabled);
+});
+
+test('device discovery selects an endpoint and keeps manual editing available', async t => {
+  const { window, get } = await setup(t);
+  window.studio.discover = async () => [{ name: 'Lab', endpoint: 'https://lab.local:443/ota' }];
+  get('open-ota').click();
+  get('ota-discover').click();
+  await until(() => get('ota-devices').options.length === 2);
+  get('ota-devices').value = 'https://lab.local:443/ota';
+  get('ota-devices').dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(get('ota-endpoint').value, 'https://lab.local:443/ota');
+  assert.equal(get('ota-endpoint').disabled, false);
+});
+
+test('dashboard keeps USB and network readings separate and clears changed endpoints', async t => {
+  const { window, get, change } = await setup(t);
+  get('identify').click();
+  await until(() => get('usb-mac').textContent === 'aa:bb:cc:dd:ee:01');
+  window.studio.deviceInfo = async () => ({ chip: 'ESP32-S3', mac: '11:22:33:44:55:66', ip: '192.168.1.2', version: '2', flashSize: 4194304 });
+  get('open-ota').click();
+  change('ota-endpoint', 'http://board.local/ota');
+  get('network-device-refresh').click();
+  await until(() => get('net-version').textContent === '2');
+  assert.equal(get('usb-mac').textContent, 'aa:bb:cc:dd:ee:01');
+  assert.equal(get('net-mac').textContent, '11:22:33:44:55:66');
+  change('ota-endpoint', 'http://other.local/ota');
+  assert.equal(get('net-mac').textContent, 'Unknown');
+  change('ports', '');
+  assert.equal(get('usb-mac').textContent, 'Unknown');
+});
+
+test('OTA monitoring survives a long reboot and shows confirmation', async t => {
+  const { window, get } = await setup(t);
+  let callback;
+  let attempts = 0;
+  window.setTimeout = fn => { callback = fn; return 1; };
+  window.clearTimeout = () => {};
+  window.studio.otaPreview = async () => 'POST /ota';
+  window.studio.otaSend = async () => ({ ok: true, status: 202, id: 'job1' });
+  window.studio.otaStatus = async () => {
+    if (++attempts <= 16) throw new Error('offline');
+    return { state: 'confirmed', version: '2.0' };
+  };
+  get('open-ota').click();
+  get('ota-endpoint').value = 'https://board.local/ota';
+  get('ota-url').value = 'https://example.org/app.bin';
+  get('ota-review').click();
+  await until(() => !get('ota-send').disabled);
+  get('ota-send').click();
+  await until(() => typeof callback === 'function');
+  for (let i = 0; i < 17; i++) await callback();
+  assert.equal(attempts, 17);
+  assert.match(get('ota-status').textContent, /confirmed.*2\.0/);
+  assert.equal(get('ota-stop').hidden, true);
+});
+
+test('firmware library checks the selected chip and requires the build offset', async t => {
+  const { window, get, change } = await setup(t);
+  const item = { id: 'id', mode: 'addressed', name: 'app.bin', size: 1024, chip: 'esp32s3', version: '2', sha256: 'a'.repeat(64), importedAt: new Date().toISOString(), path: '/saved/app.bin' };
+  window.studio.libraryList = async () => [item];
+  window.studio.librarySelect = async () => item;
+  get('open-library').click();
+  await until(() => get('library-list').options.length === 2 && !get('library-list').disabled);
+  change('library-list', 'id');
+  change('chip', 'esp32');
+  get('library-use').click();
+  await until(() => get('library-status').textContent.includes('targets esp32s3'));
+  change('chip', 'esp32s3');
+  get('library-use').click();
+  await until(() => get('library-status').textContent.includes('offset'));
+  change('library-offset', '0x10000');
+  get('library-use').click();
+  await until(() => !get('library').open);
+  assert.match(get('images').textContent, /app\.bin/);
+});
+
+test('command learning shows reviewed arguments and actual output through a flash', async t => {
+  const { get } = await setup(t);
+  get('browse').click();
+  await until(() => !get('flash').disabled);
+  get('flash').click();
+  await until(() => get('flash-plan').open && get('cancel').disabled);
+  assert.match(get('plan-command-parts').textContent, /Erases affected sectors/);
+  assert.match(get('plan-command-parts').textContent, /Start address in flash/);
+  assert.match(get('learning-commands').textContent, /flash-id.*complete/s);
+  assert.match(get('learning-commands').textContent, /read-flash.*complete/s);
+  get('plan-ack').click(); get('plan-confirm').click();
+  await until(() => get('status').textContent.startsWith('Flash complete'));
+  assert.match(get('learning-commands').textContent, /write-flash.*complete/s);
+  assert.match(get('learning-commands').textContent, /Hash of data verified/);
+  assert.match(get('learning-commands').textContent, /does not confirm the firmware boots/);
 });

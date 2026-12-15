@@ -1,7 +1,45 @@
-<<<<<<< HEAD
 # SB ESP32 Flashing Studio
+[Feature roadmap and verification log](ROADMAP.md)
 
 Electron desktop programmer for USB-connected ESP32 boards. Release builds include Espressif esptool 5.3.0. Operators can use the packaged app without installing Python or Node.js.
+
+## Firmware library
+
+Choose a firmware mode, then open **Firmware library** and import a BIN or HEX. Studio stores a private local copy and displays its SHA-256. Recognized standalone ESP-IDF application BINs show their chip and version; other images show an unknown target. Duplicate content in the same mode uses the existing entry. Reimport the original file to repair a missing or damaged library copy.
+
+Choose an entry and select **Use image**. Addressed BINs require the exact offset from the build. A known chip that conflicts with the current chip selection or identified USB board is rejected. All images still go through normal device and flash-plan preflight. Library files live in Studio's application data directory and are not synchronized through project profiles. Removing an entry can break saved profiles that refer to it.
+
+## Learn about commands
+
+Open **Learn about the commands** above the session log. During identification, preflight, flashing or export, each esptool command shows its arguments, their purpose, its outcome and recent output with explanations. Expand a command and **Output explanations** to inspect the original message alongside its meaning. Unrecognized messages are identified as such. The panel keeps the current operation and up to 30 recent messages per command; the session log retains the full recorded output and can be saved. Command text is for inspection, not shell execution.
+
+The reviewed flash plan also explains its proposed write command. Actual commands appear as they run, including the checks performed before a write. A reported hash verification concerns written data and does not establish that firmware is authentic or boots successfully. See the [esptool command documentation](https://docs.espressif.com/projects/esptool/en/latest/esp32/esptool/basic-commands.html) for details.
+
+## Device dashboard
+
+Use **Identify** to read the selected USB board's chip, MAC and physical flash size. USB does not provide the running application's network address or version, so those fields remain unknown. In **OTA update**, enter a board endpoint and choose **Read device details** to query the network board separately. Readings are snapshots and are cleared when the corresponding selection changes.
+
+Compatible firmware exposes `GET /device` alongside `POST /ota` and returns JSON with `chip`, `mac`, `ip`, `version` and numeric `flashSize` in bytes. Unsupported or missing values appear as unknown. Studio does not assume the USB and network boards are the same. The blink test firmware provides this endpoint when its test server is enabled; its HTTP server has no authentication and is intended only for an isolated network.
+
+## OTA and command preview (source build)
+
+For device discovery, advertise the mDNS service `_sb-esp32._tcp.local` with the board's hostname, API port and TXT record `scheme=https` (or `scheme=http`). Select **Find devices** in the OTA dialog and choose the board. Studio uses `/ota` as the endpoint. Service announcements are untrusted, so verify the endpoint and use a trusted HTTPS certificate before sending credentials. Discovery depends on multicast and local network permissions. Manual entry remains available.
+
+Run the updated source with `npm start`. Open **OTA update** and enter the board endpoint (for example `https://esp32.local/ota`) and an HTTPS URL pointing directly to the standalone ESP-IDF application BIN. **Inspect local app BIN** optionally checks a local copy and displays its metadata and SHA-256. This does not compare it with the hosted file. The inspector supports plain app images without appended signature blocks.
+
+Select **Preview POST** to review the request. Editing any field requires another preview. **Send update request** makes one request like this:
+
+```http
+POST /ota HTTP/1.1
+Host: esp32.local
+Content-Type: application/json
+
+{"url":"https://example.org/app.bin"}
+```
+
+An optional Bearer token is sent only to an HTTPS board endpoint. Studio does not follow redirects. Plain HTTP exposes the URL on the network, so use HTTPS for private download links. The board must already implement this endpoint, validate the URL and firmware, and download the image itself. Use a certificate trusted by the client. See [ESP-IDF OTA requirements](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-reference/system/ota.html) for the OTA data partition and two application slots. A 2xx response confirms the request only. Check the running version after reboot before retrying.
+
+For USB flashing, choose **Review flash plan → Inspect esptool command** to see the write arguments before approval. The session log also shows the commands as they run. Temporary file paths expire with the plan.
 
 ## Install or run the release
 
@@ -108,6 +146,3 @@ To rebuild with downloaded Electron archives, set `SB_ELECTRON_ZIP_DIR` to the f
 - [Espressif esptool v5.3.0](https://github.com/espressif/esptool/releases/tag/v5.3.0)
 - [ESP-IDF build and merge commands](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/tools/idf-py.html)
 - [esptool flash commands](https://docs.espressif.com/projects/esptool/en/latest/esp32/esptool/basic-commands.html)
-=======
-# SB-ESP32-Studio
->>>>>>> origin/main

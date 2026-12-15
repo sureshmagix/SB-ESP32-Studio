@@ -1,0 +1,9 @@
+# ESP-IDF rollback integration
+
+Copy this directory into the ESP-IDF project's `components` directory and add `REQUIRES rollback` to the calling component. Enable bootloader application rollback for the ESP-IDF version in use. Recent versions with a confirmation-mode choice must use application-controlled confirmation, not automatic confirmation at startup. Configure at least two OTA app slots and OTA data, and ensure the prior image is bootable and eligible under any anti-rollback policy. See the [ESP-IDF OTA documentation](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/ota.html).
+
+Call `sb_ota_check_running_app(result)` after a bounded, device-specific self-test has actually run. On a pending image, a passing result confirms it. A failing result asks the bootloader to revert and reboot. On a non-pending image it leaves the image state unchanged. Check every returned error and put the device in an appropriate safe state. A failed rollback request can return when no eligible previous image exists. Configure a watchdog or equivalent recovery for hangs during self-test. Test with production-equivalent bootloader, partition table and security settings.
+
+This helper does not implement HTTP, persist job identifiers or report status. Implement those in both the old and new firmware. Persist the job ID and target image before changing the boot partition, and only report `confirmed` after the new image is validated. The previously running firmware should report `rolled_back` for that same ID only when it has established that the attempted image failed and it is now running again. Include the actual running version. Do not infer success or rollback merely from a timeout.
+
+Use compatible persistent data formats across versions. ESP-IDF application rollback does not undo NVS, filesystem or partition-table changes. Firmware and bootloader behavior must be verified on a test board before deployment.

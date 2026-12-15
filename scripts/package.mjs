@@ -100,7 +100,7 @@ async function build(target) {
     appBundleId: appId, appVersion: version, appCopyright: 'SB',
     ...(target === 'darwin' ? { icon: path.join(root, 'assets', 'icon.icns') } : {}),
     extraResource: [engine],
-    ignore: [/^\/(?:vendor|dist|scripts|tests|test-results|playwright-report|\.build-cache|\.git)(?:\/|$)/,
+    ignore: [/^\/(?:vendor|dist|scripts|tests|test-results|playwright-report|firmware|\.build-cache|\.git)(?:\/|$)/,
       /^\/playwright\.config\.cjs$/,
       /^\/assets\/(?:SB_ESP_Logo\.png|icon\.ico|icon\.icns)$/],
   });

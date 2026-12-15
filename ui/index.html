@@ -15,6 +15,7 @@
       <div><p class="eyebrow">SB / DEVICE PROGRAMMING</p><h1>ESP32 Flashing Studio</h1></div>
     </div>
     <div class="header-actions">
+      <button id="open-ota">OTA update</button>
       <button id="demo" class="quiet">▷ &nbsp; Demo</button>
       <button id="open-guide">Firmware guide</button>
     </div>
@@ -41,6 +42,11 @@
             <label class="check"><input type="checkbox" id="manual"> Manual boot</label>
           </div>
           <p id="device-info" class="hint" role="status">Identify the board or prepare a flash plan to read its details.</p>
+          <div class="device-dashboard" aria-label="USB device dashboard">
+            <h3>USB device</h3>
+            <dl><div><dt>Chip</dt><dd id="usb-chip">Unknown</dd></div><div><dt>MAC</dt><dd id="usb-mac">Unknown</dd></div><div><dt>Flash</dt><dd id="usb-flash">Unknown</dd></div><div><dt>IP address</dt><dd>Unknown</dd></div><div><dt>Firmware version</dt><dd>Unknown</dd></div></dl>
+            <p id="usb-dashboard-status" class="hint">Select Identify to read the connected board.</p>
+          </div>
         </section>
         <section class="card firmware">
           <header class="section"><span>02</span><h2>Choose firmware</h2></header>
@@ -50,6 +56,7 @@
             <button data-mode="addressed" aria-pressed="false">Addressed BINs</button>
           </div>
           <p id="mode-hint" class="hint"></p>
+          <button id="open-library" type="button">Firmware library…</button>
           <div id="single-mode">
             <div class="file-pick" id="firmware-drop" aria-label="Firmware file; drop one BIN or HEX file here">
               <div class="file-icon" aria-hidden="true">▤</div>
@@ -124,6 +131,12 @@
     </div>
     <section class="card console">
       <header class="section"><span>▸</span><h2>Session log</h2><div class="log-actions"><button id="copy-log">Copy visible</button><button id="clear-log" class="quiet">Clear view</button><button id="save-log">Save full log…</button></div></header>
+      <details id="learning-mode" class="learning-mode">
+        <summary>Learn about the commands</summary>
+        <p class="hint">Commands and messages from the current operation appear here. The session log retains the complete output.</p>
+        <p id="learning-empty" class="hint">Run an identification, flash or export operation to see its commands.</p>
+        <div id="learning-commands"></div>
+      </details>
       <div class="log-toolbar">
         <input id="log-search" type="search" placeholder="Search messages…" aria-label="Search session log">
         <select id="log-level" aria-label="Filter log level"><option value="all">All levels</option><option value="info">Info</option><option value="warning">Warnings</option><option value="error">Errors</option><option value="debug">Debug</option></select>
@@ -169,6 +182,11 @@
     <div class="guide-header"><div><p class="eyebrow">PREFLIGHT COMPLETE</p><h2 id="plan-title">Review flash plan</h2></div><button id="plan-close">Cancel</button></div>
     <div class="guide-body plan-body">
       <p id="plan-device"></p><p id="plan-settings" class="hint"></p>
+      <details><summary>Inspect esptool command</summary>
+        <pre id="write-command"></pre>
+        <div id="plan-command-parts"></div>
+        <p class="hint">Paths refer to temporary verified copies. Arguments are shown for inspection and are not formatted as a shell command.</p>
+      </details>
       <h3>Write and erase ranges</h3><div class="plan-map" id="plan-map" aria-label="Flash address map"></div>
       <div class="plan-table"><table><thead><tr><th>File / region</th><th>Write range</th><th>Erase range</th><th>Affected partitions</th></tr></thead><tbody id="plan-regions"></tbody></table></div>
       <h3>Partition layout</h3><p id="plan-partitions" class="hint"></p>
@@ -186,6 +204,45 @@
       <p class="hint">Saves firmware locations, offsets, target, baud, flash settings and partition-table offset. Saving an existing name replaces that profile.</p>
       <div class="actions"><button id="profile-cancel" type="button">Cancel</button><button class="primary">Save profile</button></div>
     </form>
+  </dialog>
+  <dialog id="library" aria-labelledby="library-title">
+    <div class="guide-header"><div><p class="eyebrow">SAVED FIRMWARE</p><h2 id="library-title">Firmware library</h2></div><button id="library-close">Close</button></div>
+    <div class="guide-body">
+      <p>Import uses the current firmware mode. The library keeps a copy and checks its SHA-256 before use.</p>
+      <button id="library-import" type="button">Import in current mode…</button>
+      <label for="library-list">Saved images</label><select id="library-list"><option value="">Select an image</option></select>
+      <p id="library-details" class="hint">No image selected.</p>
+      <label for="library-offset">Addressed BIN offset</label><input id="library-offset" placeholder="e.g. 0x10000" autocomplete="off" spellcheck="false">
+      <p class="hint">For addressed BINs, enter the exact offset from the firmware build. Chip information may be unavailable; preflight still checks the connected board.</p>
+      <div class="actions"><button id="library-use" disabled>Use image</button><button id="library-remove" disabled>Remove from library</button></div>
+      <p id="library-status" role="status"></p>
+    </div>
+  </dialog>
+  <dialog id="ota" aria-labelledby="ota-title">
+    <div class="guide-header"><div><p class="eyebrow">ESP-IDF / WI-FI</p><h2 id="ota-title">OTA update</h2></div><button id="ota-close">Close</button></div>
+    <div class="guide-body">
+      <p>The board downloads the app directly. Use a trusted board endpoint and a firmware URL reachable from its network.</p>
+      <button id="ota-discover" type="button">Find devices</button>
+      <label>Discovered devices<select id="ota-devices"><option value="">Select a device</option></select></label>
+      <p id="ota-discovery-status" class="hint" role="status"></p>
+      <label>Board API endpoint<input id="ota-endpoint" placeholder="https://esp32.local/ota" autocomplete="off"></label>
+      <label>Hosted application BIN<input id="ota-url" placeholder="https://example.org/app.bin" autocomplete="off"></label>
+      <label>Bearer token (optional, HTTPS only)<input type="password" id="ota-token" autocomplete="off"></label>
+      <div class="device-dashboard" aria-label="Network device dashboard">
+        <h3>Network device</h3>
+        <button id="network-device-refresh" type="button">Read device details</button>
+        <dl><div><dt>Chip</dt><dd id="net-chip">Unknown</dd></div><div><dt>MAC</dt><dd id="net-mac">Unknown</dd></div><div><dt>Flash</dt><dd id="net-flash">Unknown</dd></div><div><dt>IP address</dt><dd id="net-ip">Unknown</dd></div><div><dt>Firmware version</dt><dd id="net-version">Unknown</dd></div></dl>
+        <p id="net-dashboard-status" class="hint" role="status">Enter the board endpoint, then read its details.</p>
+      </div>
+      <button id="ota-bin">Inspect local app BIN…</button>
+      <p id="ota-info" class="hint"></p>
+      <pre id="ota-preview" hidden></pre>
+      <progress id="ota-progress" max="100" hidden aria-label="Board update progress"></progress>
+      <button id="ota-stop" hidden>Stop monitoring</button>
+      <p id="ota-status" role="status"></p>
+      <button id="ota-review">Preview POST</button>
+      <button id="ota-send" class="primary" disabled>Send update request</button>
+    </div>
   </dialog>
   <dialog id="guide">
     <div class="guide-header"><div><p class="eyebrow">FIRMWARE HANDBOOK</p><h2>Generate a flashable file</h2></div><form method="dialog"><button>Close</button></form></div>

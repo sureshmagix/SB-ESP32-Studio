@@ -6,17 +6,26 @@ const { randomUUID } = require('node:crypto');
 const { inspectFirmware, flashOptions, firmwareArgs, sha256 } = require('./engine.cjs');
 const { validateInput, parseDevice, loadRegions, buildPlan } = require('./preflight.cjs');
 const { ProgressTracker } = require('./telemetry.cjs');
+const { describeCommand } = require('./command-learning.cjs');
+
+function connectionArgs(input, baud = input.baud) {
+  const args = ['--chip', input.chip, '--port', input.port, '--baud', String(baud)];
+  if (input.manual) args.push('--before', 'no-reset');
+  return args;
+}
+
+function writeArgs(input, images) {
+  return [...connectionArgs(input), 'write-flash', ...flashOptions(input.settings), ...firmwareArgs(images)];
+}
 
 class Operations {
-  constructor({ tool, listPorts, tempRoot, send, now = Date.now }) {
-    Object.assign(this, { tool, listPorts, tempRoot, send, now });
+  constructor({ tool, listPorts, tempRoot, send, verifySnapshot = async () => {}, now = Date.now }) {
+    Object.assign(this, { tool, listPorts, tempRoot, send, verifySnapshot, now });
     this.prepared = null;
   }
   async connection(input, baud = input.baud) {
     if (!(await this.listPorts()).some(port => port.path === input.port)) throw new Error('Serial device disconnected. Rescan and select a currently detected port.');
-    const args = ['--chip', input.chip, '--port', input.port, '--baud', String(baud)];
-    if (input.manual) args.push('--before', 'no-reset');
-    return args;
+    return connectionArgs(input, baud);
   }
   async identify(input, session) {
     const args = await this.connection(input, 115200);
@@ -47,6 +56,7 @@ class Operations {
         session.signal.throwIfAborted();
         const staged = path.join(folder, `${index}${path.extname(file.path)}`);
         await fs.copyFile(file.path, staged);
+        await this.verifySnapshot(file.path, staged);
         images.push({ ...file, path: staged });
       }
       // Validate the actual bytes that will be written, after copying them.
@@ -61,6 +71,8 @@ class Operations {
       if (tableOffset + 4096 > device.flashSize) throw new Error('Partition table offset exceeds physical flash capacity.');
       const deviceTable = await this.readTable(input, folder, session);
       const plan = buildPlan(input, images, regions, device, deviceTable);
+      plan.writeArgs = writeArgs(input, images);
+      plan.writeLearning = describeCommand(plan.writeArgs);
       plan.id = randomUUID();
       plan.expiresAt = this.now() + 15 * 60_000;
       this.prepared = { input, images, plan, folder,
@@ -109,9 +121,9 @@ class Operations {
         session.emit(`SHA-256  ${file.sha256}  ${file.name}`);
       }
       const tracker = new ProgressTracker(plan.regions);
-      const args = await this.connection(input);
+      await this.connection(input);
       session.signal.throwIfAborted();
-      await this.tool([...args, 'write-flash', ...flashOptions(input.settings), ...firmwareArgs(images)], {
+      await this.tool(writeArgs(input, images), {
         ...session, emit: line => {
           session.emit(line);
           const progress = tracker.accept(line);

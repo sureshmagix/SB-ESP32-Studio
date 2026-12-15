@@ -176,3 +176,27 @@ summary { color: var(--blue); font-size: 12px; font-weight: 650; cursor: pointer
   #flash-direct { flex-basis: 100%; }
   .flash-actions #flash { flex: 1; }
 }
+
+#ota label { display: grid; gap: 5px; margin-bottom: 12px; }
+#ota input { width: 100%; }
+#ota-status, #ota-info { margin-top: 10px; overflow-wrap: anywhere; }
+#ota-preview, #write-command { white-space: pre-wrap; overflow-wrap: anywhere; }
+.device-dashboard { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); }
+.device-dashboard h3 { margin: 0 0 8px; color: var(--text); }
+.device-dashboard dl { display: grid; gap: 5px; margin: 10px 0; }
+.device-dashboard dl div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px; }
+.device-dashboard dt { color: var(--muted); }
+.device-dashboard dd { margin: 0; overflow-wrap: anywhere; }
+#library label { display: block; margin-top: 12px; }
+#library select, #library input { width: 100%; }
+#library-details { overflow-wrap: anywhere; white-space: pre-wrap; }
+.learning-mode { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.learning-command { margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); }
+.learning-command pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.learning-parts { display: grid; gap: 8px; margin: 10px 0; }
+.learning-parts dt { color: var(--text); font-family: monospace; overflow-wrap: anywhere; }
+.learning-parts dd { margin: 2px 0 0; color: var(--muted); }
+.learning-output { max-height: 240px; overflow: auto; padding-left: 24px; }
+.learning-output li { margin: 8px 0; overflow-wrap: anywhere; }
+.learning-output code { white-space: pre-wrap; }
+.learning-output p { margin: 3px 0; color: var(--muted); }

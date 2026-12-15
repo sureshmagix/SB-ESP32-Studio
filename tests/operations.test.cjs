@@ -39,6 +39,7 @@ test('reviewed plan writes the snapshot, uses reviewed settings, emits progress 
   assert.equal(ctx.writes.length, 0);
   await fs.writeFile(ctx.filename, Buffer.from('changed after review'));
   await ctx.operations.flash(plan.id, ctx.session);
+  assert.deepEqual(ctx.writes[0].args, plan.writeArgs);
   assert.deepEqual(ctx.writes[0].bytes, merged());
   assert.ok(ctx.writes[0].args.includes('--flash-mode'));
   assert.ok(ctx.writes[0].args.includes('dio'));
@@ -74,6 +75,14 @@ test('missing port and failed engine prevent programming', async t => {
   ctx.operations.listPorts = async () => [{ path: '/dev/mock' }];
   ctx.operations.tool = async () => { throw new Error('engine failed'); };
   await assert.rejects(ctx.operations.prepare(ctx.input, ctx.session), /engine failed/); assert.equal(ctx.writes.length, 0);
+});
+
+test('a library integrity failure during staging prevents any device operations', async t => {
+  const ctx = await setup(t);
+  ctx.operations.verifySnapshot = async () => { throw new Error('Library file changed or is damaged.'); };
+  await assert.rejects(ctx.operations.prepare(ctx.input, ctx.session), /Library file changed/);
+  assert.equal(ctx.writes.length, 0);
+  assert.equal(ctx.events.some(event => event.type === 'device'), false);
 });
 
 test('direct flash writes validated snapshots without publishing a review plan', async t => {

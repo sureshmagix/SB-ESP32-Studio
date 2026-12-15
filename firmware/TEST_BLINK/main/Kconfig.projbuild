@@ -1,0 +1,14 @@
+menu "Blink OTA example"
+config SB_ENABLE_UNAUTH_OTA
+    bool "Enable unauthenticated HTTP OTA test endpoint"
+    default n
+    help
+        This endpoint accepts firmware update requests from anyone on the
+        network. Enable only on an isolated, trusted test network.
+config SB_WIFI_SSID
+    string "Wi-Fi SSID"
+    default ""
+config SB_WIFI_PASSWORD
+    string "Wi-Fi password"
+    default ""
+endmenu
